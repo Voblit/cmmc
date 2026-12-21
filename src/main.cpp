@@ -1,4 +1,4 @@
-// cmmc: compiler for C-- (Reference Manual, April 23 1998), x86-64 Linux
+// cmmc: compiler for C-- (1998 manual and Specification 2.0), x86-64 Linux
 #include <cerrno>
 #include <cstdio>
 #include <fstream>
@@ -6,6 +6,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "codegen.hpp"
+#include "v2gen.hpp"
 #include "runtime.inc"
 
 using std::string;
@@ -16,6 +17,8 @@ static const char *USAGE =
     "  -S            stop after writing assembly\n"
     "  -c            write one object file (runtime included)\n"
     "  --low-narrow  narrowing casts keep the LOW bits (the manual says high)\n"
+    "  --std=1998    force the 1998 manual's language\n"
+    "  --std=2.0     force Specification 2.0 (default: detected per file)\n"
     "  --version     print the version\n";
 
 static int run(const std::vector<string> &cmd) {
@@ -65,13 +68,16 @@ int main(int argc, char **argv) {
     std::vector<string> cmm, other;
     string output;
     bool S = false, c = false, low = false;
+    int dialect = 0;
     for (int i = 1; i < argc; i++) {
         string a = argv[i];
         if (a == "-o" && i + 1 < argc) output = argv[++i];
         else if (a == "-S") S = true;
         else if (a == "-c") c = true;
         else if (a == "--low-narrow") low = true;
-        else if (a == "--version") { std::puts("cmmc 1.0"); return 0; }
+        else if (a == "--std=1998") dialect = 1;
+        else if (a == "--std=2.0") dialect = 2;
+        else if (a == "--version") { std::puts("cmmc 2.0"); return 0; }
         else if (a == "-h" || a == "--help") { std::fputs(USAGE, stdout); return 0; }
         else if (a.size() > 1 && a[0] == '-') { std::fprintf(stderr, "cmmc: bad option %s\n%s", a.c_str(), USAGE); return 2; }
         else (endsWith(a, ".c--") || endsWith(a, ".cmm") ? cmm : other).push_back(a);
@@ -90,9 +96,13 @@ int main(int argc, char **argv) {
             if (!in) throw CmmError{"cannot open file"};
             std::stringstream ss;
             ss << in.rdbuf();
-            Parser parser(lex(ss.str()));
-            auto pals = parser.program();
-            string text = gen::Compiler(pals, low).run();
+            string text;
+            if (dialect == 2 || (!dialect && v2::looksLike2(ss.str()))) text = v2::compile(ss.str());
+            else {
+                Parser parser(lex(ss.str()));
+                auto pals = parser.program();
+                text = gen::Compiler(pals, low).run();
+            }
             string path = S ? (output.empty() ? stem(current) + ".s" : output)
                             : tmp.file("m" + std::to_string(i) + ".s");
             writeFile(path, text);
